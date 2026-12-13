@@ -64,6 +64,11 @@
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);
+  --git-new: oklch(0.45 0.13 150);
+  --git-modified: oklch(0.48 0.11 75);
+  --git-renamed: oklch(0.48 0.15 250);
+  --git-deleted: var(--destructive);
+  --git-conflicted: oklch(0.5 0.18 30);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
@@ -99,6 +104,10 @@
   --accent: oklch(0.269 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
+  --git-new: oklch(0.78 0.15 150);
+  --git-modified: oklch(0.8 0.14 80);
+  --git-renamed: oklch(0.76 0.12 250);
+  --git-conflicted: oklch(0.77 0.16 40);
   /* Keep translucent neutrals in RGB to avoid first-paint color conversion artifacts. */
   --border: rgb(255 255 255 / 10%);
   --input: rgb(255 255 255 / 15%);
@@ -372,10 +381,22 @@ summary:focus-visible {
   font-family: monospace;
   font-size: 11px;
   font-weight: 600;
-  color: var(--foreground);
+  color: inherit;
 }
-.git-new {
-  color: var(--primary);
+[data-git-status="new"] {
+  color: var(--git-new);
+}
+[data-git-status="modified"] {
+  color: var(--git-modified);
+}
+[data-git-status="renamed"] {
+  color: var(--git-renamed);
+}
+[data-git-status="deleted"] {
+  color: var(--git-deleted);
+}
+[data-git-status="conflicted"] {
+  color: var(--git-conflicted);
 }
 .rich-message-wrapper {
   position: relative;

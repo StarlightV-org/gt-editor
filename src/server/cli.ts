@@ -17,12 +17,14 @@ async function main() {
       port: { type: "string", short: "p", default: "0" },
       dev: { type: "boolean", default: false },
       "no-open": { type: "boolean", default: false },
+      "check-reviewed": { type: "boolean", default: false },
+      verbose: { type: "boolean", short: "v", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
   })
   if (values.help) {
     process.stdout.write(
-      "gt-editor [project-directory] [--config gt.config.json] [--port 0] [--no-open]\n\nLocal GT catalog editor. Opens your browser by default. Node.js 22+. No cloud credentials required.\n"
+      "gt-editor [project-directory] [--config gt.config.json] [--port 0] [--no-open] [--check-reviewed] [--verbose]\n\nLocal GT catalog editor. Opens your browser by default. Node.js 22+. No cloud credentials required.\n\n--check-reviewed  Check all target translations without starting the editor. Exit 0 if all are reviewed, 1 otherwise.\n--verbose, -v     Log debug information for saves, catalog loads, rescans, and errors.\n"
     )
     return
   }
@@ -32,8 +34,24 @@ async function main() {
   const config = await loadConfig(positionals[0] ?? ".", values.config)
   process.chdir(config.root)
   const store = new ProjectStore(config)
-  Print.Debug("Scanning GT messages", config.root)
+  const debug = values.verbose ? (message: string) => Print.Debug(message) : undefined
   const project = await store.project()
+  debug?.(`Loaded project ${config.name}: ${project.entries.length} messages`)
+  if (values["check-reviewed"]) {
+    let unreviewed = 0
+    for (const locale of config.locales) {
+      const snapshot = await store.locale(locale)
+      const count = project.entries.length - snapshot.reviewed.length
+      debug?.(`Checked ${locale}: ${snapshot.reviewed.length}/${project.entries.length} translations reviewed`)
+      if (count) {
+        Print.Error(`${locale}: ${count} unreviewed translations`)
+        unreviewed += count
+      }
+    }
+    if (unreviewed) process.exitCode = 1
+    else Print.Info("All translations are reviewed.")
+    return
+  }
   const token = randomBytes(32).toString("base64url")
   let vite: { middlewares: Parameters<typeof createEditorServer>[0]["devMiddleware"]; close: () => Promise<void> } | undefined
   if (values.dev) {
@@ -49,6 +67,7 @@ async function main() {
     token,
     staticRoot: fileURLToPath(new URL("../client", import.meta.url)),
     devMiddleware: vite?.middlewares,
+    debug,
   })
   await new Promise<void>((ready, reject) => {
     server.once("error", reject)
@@ -57,7 +76,8 @@ async function main() {
   const address = server.address()
   if (!address || typeof address === "string") throw new Error("Could not start the local server.")
   const url = `http://127.0.0.1:${address.port}/#token=${token}`
-  Print.StartUp({ project: config.name, messages: project.entries.length, url })
+  Print.Info(`gt-editor running: ${url}`)
+  Print.Info(`Project: ${config.name} - ${project.entries.length} Message`)
   if (!values["no-open"]) {
     await openBrowser(url).catch((error: unknown) =>
       Print.Error("Could not open your browser. Open the URL above manually.", error)

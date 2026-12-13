@@ -28,6 +28,8 @@ gt-editor [project-directory]
   --config, -c  Config path relative to the project, default gt.config.json
   --port, -p    Local port, default 0 for an available port
   --no-open     Print the local URL without launching a browser
+  --check-reviewed  Check review state without starting the UI or server
+  --verbose, -v  Log debug information for saves, catalog loads, rescans, and errors
   --help, -h    Show usage
 ```
 
@@ -48,6 +50,15 @@ local catalog output:
 Source and catalog paths are resolved from the project directory.
 The config is read as JSON, not executed.
 
+For CI, run `gt-editor --check-reviewed` with an optional project directory
+and `--config` path. It exits with status 0 when every current message in
+every target locale has a valid review, or 1 for unreviewed translations
+or errors. Missing translations and reviews invalidated by source or
+translation changes fail the check. A project with no messages passes.
+This command does not open a browser, start a server, or write files.
+Commit `.gt-editor/reviews/` alongside your catalogs so CI can read the
+review fingerprints.
+
 ## Editing
 
 - **Source explorer:** folders, files, enclosing components/functions, and
@@ -57,7 +68,10 @@ The config is read as JSON, not executed.
   and resizing reserves 320px for the translation pane. Double-click a divider
   to reset it. Widths are stored for the current browser origin.
 - **Git status:** file badges show staged/working-tree changes and untracked
-  files. Select **Changed**, **New**, or both to filter source files and messages.
+  files. Tree file names, icons, and component names use green for new files,
+  amber for modified files, blue for renames, and red for deletions or conflicts.
+  Clean files keep their normal colors.
+  Select **Changed**, **New**, or both to filter source files and messages.
   Status refreshes on **Rescan**. Git is optional and its index is never changed.
 - **Search:** source text, translations, component names, paths, and hashes.
 - **Create translations:** missing entries start from the source text.
@@ -81,7 +95,12 @@ The config is read as JSON, not executed.
 - **Reviewed:** explicitly confirm translations that intentionally match the
   source. Review metadata stays outside your runtime catalogs.
 
-Ctrl/Cmd+S saves the selected translation. Ctrl/Cmd+K focuses search.
+Ctrl/Cmd+S saves the selected translation. Ctrl/Cmd+Shift+S saves all drafts
+across target languages. If a save fails, remaining drafts stay unsaved.
+Ctrl/Cmd+Space outside text fields marks the current translation as reviewed
+in its draft and selects the next message in the filtered list. Save the
+drafts to persist those reviews. Inside the translation editor, Ctrl+Space
+still opens variable suggestions. Ctrl/Cmd+K focuses search.
 Drafts stay in memory while switching messages and languages. Closing or
 reloading the page warns about unsaved edits; drafts are not persisted
 across a browser restart.

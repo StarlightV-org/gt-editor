@@ -50,6 +50,8 @@ export function App() {
   const [newOnly, setNewOnly] = useState(false)
   const panels = usePanelWidths(treeOpen)
   const search = useRef<HTMLInputElement>(null)
+  const activeMessage = useRef<HTMLButtonElement>(null)
+  const saveInProgress = useRef(false)
 
   useEffect(() => {
     if (project?.git?.available === false) {
@@ -123,12 +125,16 @@ export function App() {
           filter === "all" ||
           (filter === "missing" && status === "Missing") ||
           (filter === "review" && ["Missing", "Needs review"].includes(status)) ||
+          (filter === "unreviewed" && status !== "Reviewed") ||
           (filter === "reviewed" && status === "Reviewed")
         )
       }),
     [sourceEntries, scope, query, filter, catalog]
   )
   const entry = visible.find((item) => item.hash === selected) ?? visible[0]
+  useEffect(() => {
+    activeMessage.current?.scrollIntoView({ block: "nearest", inline: "nearest" })
+  }, [entry?.hash])
   const key = entry ? `${locale}:${entry.hash}` : ""
   const draft = drafts[key]
   const value = draft?.value ?? (entry ? (catalog?.catalog[entry.hash] ?? entry.source) : "")
@@ -162,7 +168,8 @@ export function App() {
   )
 
   const save = useCallback(async () => {
-    if (!entry || !catalog || saving) return
+    if (!entry || !catalog || loading || saveInProgress.current) return
+    saveInProgress.current = true
     setSaving(true)
     setError("")
     setNotice("")
@@ -190,15 +197,86 @@ export function App() {
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure))
     } finally {
+      saveInProgress.current = false
       setSaving(false)
     }
-  }, [entry, catalog, saving, draft, locale, value, reviewed, key, project])
+  }, [entry, catalog, loading, draft, locale, value, reviewed, key, project])
+
+  const saveAll = useCallback(async () => {
+    if (!pending || loading || saveInProgress.current) return
+    saveInProgress.current = true
+    setSaving(true)
+    setError("")
+    setNotice("")
+    const revisions = new Map<string, { before: string; after: string }>()
+    let saved = 0
+    try {
+      for (const [id, item] of Object.entries(drafts)) {
+        const separator = id.indexOf(":")
+        const targetLocale = id.slice(0, separator)
+        const hash = id.slice(separator + 1)
+        const previousRevision = revisions.get(targetLocale)
+        // Only advance revisions belonging to this batch. Stale drafts must
+        // still fail the server's conflict check rather than overwrite edits.
+        const revision = previousRevision?.before === item.revision ? previousRevision.after : item.revision
+        const next = await api.save({ locale: targetLocale, hash, ...item, revision })
+        revisions.set(targetLocale, { before: item.revision, after: next.revision })
+        if (targetLocale === locale) setCatalog(next)
+        setDrafts((previous) =>
+          Object.fromEntries(
+            Object.entries(previous)
+              .filter(
+                ([draftId, draftItem]) =>
+                  draftId !== id ||
+                  draftItem.revision !== revision ||
+                  draftItem.reviewed !== item.reviewed ||
+                  !equal(draftItem.value, item.value)
+              )
+              .map(([draftId, draftItem]) => [
+                draftId,
+                draftId.startsWith(`${targetLocale}:`) && draftItem.revision === revision
+                  ? { ...draftItem, revision: next.revision }
+                  : draftItem,
+              ])
+          )
+        )
+        saved++
+      }
+      setNotice(`Saved ${saved} ${saved === 1 ? "draft" : "drafts"}.`)
+    } catch (failure) {
+      setError(`Saved ${saved} drafts. ${failure instanceof Error ? failure.message : String(failure)}`)
+    } finally {
+      saveInProgress.current = false
+      setSaving(false)
+    }
+  }, [drafts, pending, loading, locale])
 
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
         event.preventDefault()
-        document.querySelector<HTMLButtonElement>("[data-save-translation]")?.click()
+        if (!event.repeat) {
+          if (event.shiftKey) void saveAll()
+          else document.querySelector<HTMLButtonElement>("[data-save-translation]")?.click()
+        }
+      }
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        event.code === "Space" &&
+        !event.shiftKey &&
+        !event.altKey &&
+        !event.defaultPrevented &&
+        !(
+          event.target instanceof Element &&
+          event.target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='textbox']")
+        )
+      ) {
+        event.preventDefault()
+        if (!event.repeat && !loading && !saveInProgress.current && entry && catalog) {
+          updateDraft({ reviewed: true })
+          const next = visible[visible.findIndex((item) => item.hash === entry.hash) + 1]
+          if (next) setSelected(next.hash)
+        }
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault()
@@ -217,7 +295,7 @@ export function App() {
       window.removeEventListener("keydown", keydown)
       window.removeEventListener("beforeunload", unload)
     }
-  }, [pending])
+  }, [pending, saveAll, loading, entry, catalog, updateDraft, visible])
 
   async function reload(rescan = false) {
     if (pending && !window.confirm("Discard unsaved edits and reload from disk?")) return
@@ -306,6 +384,7 @@ export function App() {
             <NativeSelectOption value="all">All messages</NativeSelectOption>
             <NativeSelectOption value="missing">Missing</NativeSelectOption>
             <NativeSelectOption value="review">Needs attention</NativeSelectOption>
+            <NativeSelectOption value="unreviewed">Not reviewed</NativeSelectOption>
             <NativeSelectOption value="reviewed">Reviewed</NativeSelectOption>
           </NativeSelect>
         </div>
@@ -386,6 +465,7 @@ export function App() {
                 <button
                   type="button"
                   className={cn("message-row", entry?.hash === item.hash && "selected")}
+                  ref={entry?.hash === item.hash ? activeMessage : undefined}
                   key={item.hash}
                   aria-pressed={entry?.hash === item.hash}
                   onClick={() => setSelected(item.hash)}

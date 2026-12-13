@@ -47,6 +47,7 @@ interface ServerOptions {
   token: string
   store: ProjectStore
   staticRoot: string
+  debug?: (message: string) => void
   devMiddleware?: (req: IncomingMessage, res: ServerResponse, next: () => void) => void
 }
 
@@ -59,6 +60,7 @@ export function createEditorServer(options: ServerOptions) {
         return
       }
       const status = error instanceof EditorError ? error.status : error instanceof SyntaxError ? 400 : 500
+      options.debug?.(`Request failed (${status}): ${error instanceof Error ? error.message : "Unexpected error."}`)
       json(res, status, { error: error instanceof Error ? error.message : "Unexpected error." })
     })
   })
@@ -79,11 +81,27 @@ export function createEditorServer(options: ServerOptions) {
       const actualToken = createHash("sha256").update(received).digest()
       if (!received || !timingSafeEqual(expectedToken, actualToken))
         throw new EditorError("Invalid editor session. Open the URL printed by the CLI.", 401)
-      if (req.method === "GET" && url.pathname === "/api/project") return json(res, 200, await options.store.project())
-      if (req.method === "POST" && url.pathname === "/api/rescan") return json(res, 200, await options.store.project(true))
-      if (req.method === "GET" && url.pathname === "/api/locale")
-        return json(res, 200, await options.store.locale(url.searchParams.get("locale") ?? ""))
-      if (req.method === "POST" && url.pathname === "/api/save") return json(res, 200, await options.store.save(await body(req)))
+      if (req.method === "GET" && url.pathname === "/api/project") {
+        const project = await options.store.project()
+        options.debug?.(`Loaded project: ${project.entries.length} messages`)
+        return json(res, 200, project)
+      }
+      if (req.method === "POST" && url.pathname === "/api/rescan") {
+        const project = await options.store.project(true)
+        options.debug?.(`Rescanned project: ${project.entries.length} messages`)
+        return json(res, 200, project)
+      }
+      if (req.method === "GET" && url.pathname === "/api/locale") {
+        const locale = await options.store.locale(url.searchParams.get("locale") ?? "")
+        options.debug?.(`Loaded catalog ${locale.locale}: ${locale.reviewed.length} reviewed messages`)
+        return json(res, 200, locale)
+      }
+      if (req.method === "POST" && url.pathname === "/api/save") {
+        const request = await body(req)
+        const locale = await options.store.save(request)
+        options.debug?.(`Saved translation ${request.locale}/${request.hash}: reviewed=${request.reviewed}`)
+        return json(res, 200, locale)
+      }
       throw new EditorError("Unknown editor endpoint.", 404)
     }
     if (req.method !== "GET" && req.method !== "HEAD") throw new EditorError("Method not allowed.", 405)

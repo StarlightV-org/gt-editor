@@ -1,7 +1,7 @@
 import { ChevronRightIcon, CodeXmlIcon, FileCode2Icon, FolderIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-import type { Entry, GitSnapshot } from "../../shared/types"
+import type { Entry, GitFileStatus, GitSnapshot } from "../../shared/types"
 
 export interface Scope {
   file: string
@@ -9,6 +9,16 @@ export interface Scope {
 }
 type Tree = { children: Map<string, Tree>; files: Map<string, Map<string, Set<string>>> }
 const node = (): Tree => ({ children: new Map(), files: new Map() })
+
+function gitColor(status?: GitFileStatus) {
+  if (!status) return undefined
+  const pair = `${status.staged}${status.worktree}`
+  if (pair.includes("U") || pair === "AA" || pair === "DD") return "conflicted"
+  if (pair.includes("D")) return "deleted"
+  if (status.kind === "new") return "new"
+  if (pair.includes("R")) return "renamed"
+  return "modified"
+}
 
 export function SourceTree({
   entries,
@@ -59,12 +69,12 @@ export function SourceTree({
         .map(([file, components]) => (
           <li key={file}>
             <details open className="tree-folder">
-              <summary>
+              <summary data-git-status={git?.available ? gitColor(git.files[file]) : undefined}>
                 <ChevronRightIcon />
                 <FileCode2Icon />
                 <button
                   type="button"
-                  className={cn("min-w-0 flex-1 truncate text-left", scope?.file === file && !scope.component && "text-primary")}
+                  className={cn("min-w-0 flex-1 truncate text-left", scope?.file === file && !scope.component && "font-semibold underline")}
                   onClick={(event) => {
                     event.preventDefault()
                     onSelect({ file })
@@ -73,10 +83,10 @@ export function SourceTree({
                 >
                   {file.split("/").at(-1)}
                 </button>
-                {git?.files[file] && (
+                {git?.available && git.files[file] && (
                   <span
                     role="img"
-                    className={cn("git-status", git.files[file].kind === "new" && "git-new")}
+                    className="git-status"
                     title={git.files[file].description}
                     aria-label={`${git.files[file].kind === "new" ? "New" : "Changed"} file: ${git.files[file].description}`}
                   >
@@ -95,8 +105,8 @@ export function SourceTree({
                         className="w-full justify-start"
                         onClick={() => onSelect({ file, component })}
                       >
-                        <CodeXmlIcon data-icon="inline-start" />
-                        <span className="truncate">{component}</span>
+                        <CodeXmlIcon data-icon="inline-start" data-git-status={git?.available ? gitColor(git.files[file]) : undefined} />
+                        <span className="truncate" data-git-status={git?.available ? gitColor(git.files[file]) : undefined}>{component}</span>
                         <span className="ml-auto text-xs text-muted-foreground">{hashes.size}</span>
                       </Button>
                     </li>

@@ -13,7 +13,8 @@ test("local HTTP API requires the session token, validates origin, and saves thr
   t.after(f.cleanup)
   await writeFile(resolve(f.root, "index.html"), "<!doctype html><title>GT Editor test</title>")
   const store = new ProjectStore(f.config, async () => f.snapshot)
-  const server = createEditorServer({ token: "test-token", store, staticRoot: f.root })
+  const logs: string[] = []
+  const server = createEditorServer({ token: "test-token", store, staticRoot: f.root, debug: (message) => logs.push(message) })
   server.listen(0, "127.0.0.1")
   await once(server, "listening")
   t.after(() => {
@@ -48,4 +49,10 @@ test("local HTTP API requires the session token, validates origin, and saves thr
   assert.equal(save.status, 200)
   assert.equal((await save.json()).catalog.plain, "Speichern")
   assert.equal((await fetch(`${url}/api/save`, { method: "POST", headers, body: "{}" })).status, 415)
+  assert.equal((await fetch(`${url}/api/rescan`, { method: "POST", headers })).status, 200)
+  assert.ok(logs.includes("Saved translation de/plain: reviewed=true"))
+  assert.ok(logs.includes("Loaded catalog de: 0 reviewed messages"))
+  assert.ok(logs.includes("Rescanned project: 3 messages"))
+  assert.ok(logs.some((message) => message.startsWith("Request failed (415):")))
+  assert.ok(logs.every((message) => !message.includes("test-token") && !message.includes("Speichern")))
 })
